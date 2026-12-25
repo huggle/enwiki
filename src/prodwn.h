@@ -13,6 +13,7 @@
 
 #include <huggle_core/editquery.hpp>
 #include <huggle_core/collectable_smartptr.hpp>
+#include <huggle_core/wikiedit.hpp>
 #include <huggle_core/definitions.hpp>
 #include <QDialog>
 
@@ -41,7 +42,8 @@ class ProdWn : public QDialog
         bool Message();
         void EnableUI();
         Huggle::Collectable_SmartPtr<Huggle::EditQuery> qEdit;
-        Huggle::WikiEdit *edit;
+        //! This window isn't modal, so the edit could be deleted by GC meanwhile if there was no reference to it
+        Huggle::Collectable_SmartPtr<Huggle::WikiEdit> edit;
 
     private slots:
         void on_pushButton_clicked();

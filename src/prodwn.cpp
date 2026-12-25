@@ -29,6 +29,9 @@ ProdWn::ProdWn(WikiEdit *edit, QWidget *parent) : QDialog(parent), ui(new Ui::Pr
 
 ProdWn::~ProdWn()
 {
+    // The query may be still running, in that case it must not call back to deleted window
+    if (this->qEdit != nullptr)
+        this->qEdit->DetachCallbacks();
     delete this->ui;
 }
 
