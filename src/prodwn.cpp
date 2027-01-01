@@ -12,11 +12,15 @@
 #include "ui_prodwn.h"
 #include <huggle_core/generic.hpp>
 #include <huggle_core/apiquery.hpp>
+#include <huggle_core/apiqueryresult.hpp>
 #include <huggle_core/exception.hpp>
 #include <huggle_core/wikiedit.hpp>
+#include <huggle_core/wikipage.hpp>
 #include <huggle_core/wikisite.hpp>
+#include <huggle_core/wikiuser.hpp>
 #include <huggle_core/wikiutil.hpp>
 #include <huggle_ui/uigeneric.hpp>
+#include <QUrl>
 
 using namespace Huggle;
 
@@ -29,9 +33,11 @@ ProdWn::ProdWn(WikiEdit *edit, QWidget *parent) : QDialog(parent), ui(new Ui::Pr
 
 ProdWn::~ProdWn()
 {
-    // The query may be still running, in that case it must not call back to deleted window
+    // The queries may be still running, in that case they must not call back to deleted window
     if (this->qEdit != nullptr)
         this->qEdit->DetachCallbacks();
+    if (this->qFounder != nullptr)
+        this->qFounder->DetachCallbacks();
     delete this->ui;
 }
 
@@ -53,6 +59,72 @@ void ProdWn::EnableUI()
     this->ui->pushButton->setEnabled(true);
 }
 
+void ProdWn::PageTagged()
+{
+    if (this->WatchlistEdit())
+        WikiUtil::Watchlist(this->edit->Page);
+
+    // if we don't want to send a message we can quit this
+    if (!this->Message())
+        this->close();
+    else if (this->edit->Page->FounderKnown())
+        this->notifyFounder(this->edit->Page->GetFounder());
+    else
+        this->retrieveFounder();
+}
+
+void ProdWn::retrieveFounder()
+{
+    this->qFounder = new ApiQuery(ActionQuery, this->edit->GetSite());
+    this->qFounder->Parameters = "prop=revisions&titles=" + QUrl::toPercentEncoding(this->edit->Page->PageName) +
+                                 "&rvdir=newer&rvlimit=1&rvprop=" + QUrl::toPercentEncoding("ids|user|timestamp");
+    this->qFounder->Target = this->edit->Page->PageName + " (retrieving founder)";
+    this->qFounder->CallbackOwner = this;
+    this->qFounder->SuccessCallback = &ProdWn::FounderSuccess;
+    this->qFounder->FailureCallback = &ProdWn::FounderFailure;
+    this->qFounder->Process();
+}
+
+void *ProdWn::FounderSuccess(Query *query)
+{
+    ProdWn *form = static_cast<ProdWn*>(query->CallbackOwner);
+    bool failed = false;
+    QString error;
+    QString founder = WikiUtil::EvaluatePageFounder(static_cast<ApiQuery*>(query)->GetApiQueryResult(), &failed, &error);
+    if (failed)
+    {
+        form->founderFail(error);
+    } else
+    {
+        form->edit->Page->SetFounder(founder);
+        form->notifyFounder(founder);
+    }
+    query->UnregisterConsumer(HUGGLECONSUMER_CALLBACK);
+    return nullptr;
+}
+
+void *ProdWn::FounderFailure(Query *query)
+{
+    static_cast<ProdWn*>(query->CallbackOwner)->founderFail(query->GetFailureReason());
+    query->UnregisterConsumer(HUGGLECONSUMER_CALLBACK);
+    return nullptr;
+}
+
+void ProdWn::notifyFounder(const QString &founder)
+{
+    WikiUser creator(founder, this->edit->GetSite());
+    QString message = "Proposed deletion of " + this->edit->Page->PageName;
+    WikiUtil::MessageUser(&creator, "{{subst:Proposed deletion notify|" + this->edit->Page->PageName + "}} ~~~~", message, message);
+    this->close();
+}
+
+void ProdWn::founderFail(const QString &reason)
+{
+    QString text = "The page " + this->edit->Page->PageName + " was nominated for deletion, but its creator was not notified: " + reason;
+    this->close();
+    UiGeneric::MessageBox("Creator not notified", text, MessageBoxStyleWarning);
+}
+
 static void Failed(Query *qr)
 {
     if (!qr->CallbackOwner)
@@ -66,19 +138,7 @@ static void Finished(Query *qr)
 {
     if (!qr->CallbackOwner)
         throw new Huggle::NullPointerException("local qr->CallbackOwner", BOOST_CURRENT_FUNCTION);
-    // if we don't want to send a message we can quit this
-    if (((ProdWn*)qr->CallbackOwner)->Message())
-    {
-        WikiEdit *edit = ((ProdWn*)qr->CallbackOwner)->edit;
-        QString message = "Proposed deletion of " + edit->Page->PageName;
-        WikiUtil::MessageUser(edit->User, "{{subst:Proposed deletion notify|" + edit->Page->PageName + "}} ~~~~",
-                              message, message);
-    }
-    if (((ProdWn*)qr->CallbackOwner)->WatchlistEdit())
-    {
-        WikiUtil::Watchlist(((ProdWn*)qr->CallbackOwner)->edit->Page);
-    }
-    ((ProdWn*)qr->CallbackOwner)->close();
+    ((ProdWn*)qr->CallbackOwner)->PageTagged();
     qr->UnregisterConsumer(HUGGLECONSUMER_CALLBACK);
 }
 

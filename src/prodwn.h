@@ -11,6 +11,7 @@
 #ifndef PRODWN_H
 #define PRODWN_H
 
+#include <huggle_core/apiquery.hpp>
 #include <huggle_core/editquery.hpp>
 #include <huggle_core/collectable_smartptr.hpp>
 #include <huggle_core/wikiedit.hpp>
@@ -41,6 +42,8 @@ class ProdWn : public QDialog
         //! Whether a message is sent to user or not
         bool Message();
         void EnableUI();
+        //! Called when the page was successfully tagged
+        void PageTagged();
         Huggle::Collectable_SmartPtr<Huggle::EditQuery> qEdit;
         //! This window isn't modal, so the edit could be deleted by GC meanwhile if there was no reference to it
         Huggle::Collectable_SmartPtr<Huggle::WikiEdit> edit;
@@ -49,6 +52,13 @@ class ProdWn : public QDialog
         void on_pushButton_clicked();
 
     private:
+        static void *FounderSuccess(Huggle::Query *query);
+        static void *FounderFailure(Huggle::Query *query);
+        void retrieveFounder();
+        void notifyFounder(const QString &founder);
+        //! Closes the window and tells user that the page was tagged, but nobody was notified
+        void founderFail(const QString &reason);
+        Huggle::Collectable_SmartPtr<Huggle::ApiQuery> qFounder;
         Ui::ProdWn *ui;
 };
 
